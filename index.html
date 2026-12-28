@@ -26,23 +26,6 @@
   tr:hover td { background:#f6f8fa; }
   .erro { color:#cf222e; background:#ffebe9; border:1px solid #ff818266; padding:12px; border-radius:6px; display:none; }
   .vazio { padding:20px; text-align:center; color:var(--mut); }
-
-  /* ===== Celular: cada item vira um cartão ===== */
-  @media (max-width: 640px) {
-    main { padding:0 10px; }
-    table, thead, tbody, tr, td { display:block; width:100%; }
-    thead { display:none; }
-    .tabela-wrap { max-height:none; overflow:visible; border:0; background:transparent; }
-    tr {
-      background:#fff; border:1px solid var(--bd); border-radius:8px;
-      padding:10px 12px; margin-bottom:10px;
-    }
-    tr:hover td { background:none; }
-    td { border:0; padding:3px 0; text-align:left !important; }
-    td::before { content:attr(data-label); display:block; font-size:12px; color:var(--mut); }
-    td.preco { font-size:18px; color:var(--acc); margin-top:6px; white-space:normal; }
-    td.preco::before { content:'Preço'; }
-  }
 </style>
 </head>
 <body>
@@ -73,7 +56,7 @@
           <th>Canal Gerenciamento</th>
           <th>SKU</th>
           <th>Descrição SKU</th>
-          <th style="text-align:right">Preço</th>
+          <th style="text-align:right">CP Desc. 0 Zenc Base</th>
         </tr>
       </thead>
       <tbody id="corpo"></tbody>
@@ -168,9 +151,9 @@ async function carregarCSV() {
 }
 
 function preencheCanais() {
-  const canais = [...new Set(dados.map(r => r[COL.canal]).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  $('canal').innerHTML = '<option value="">Todos</option>' +
+  const canais = [...new Set(dados.map(r => r[COL.canal]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const sel = $('canal');
+  sel.innerHTML = '<option value="">Todos</option>' +
     canais.map(c => `<option value="${c.replace(/"/g, '&quot;')}">${c}</option>`).join('');
 }
 
@@ -206,7 +189,25 @@ function filtrar() {
     const LIMITE = 500;   // evita travar com muitas linhas
     corpo.innerHTML = resultado.slice(0, LIMITE).map(r => `
       <tr>
-        <td data-label="Canal">${escapaHTML(r[COL.canal])}</td>
-        <td data-label="SKU">${escapaHTML(r[COL.sku])}</td>
-        <td data-label="Descrição">${escapaHTML(r[COL.descricao])}</td>
-        <td class="preco" data-label="Preço">${escapaHTML(formataPreco(r[COL.preco]))}</td>
+        <td>${escapaHTML(r[COL.canal])}</td>
+        <td>${escapaHTML(r[COL.sku])}</td>
+        <td>${escapaHTML(r[COL.descricao])}</td>
+        <td class="preco">${escapaHTML(formataPreco(r[COL.preco]))}</td>
+      </tr>`).join('');
+  }
+
+  let txt = `${resultado.length} resultado(s)`;
+  if (resultado.length > 500) txt += ' — mostrando os 500 primeiros; refine a busca';
+  $('info').textContent = txt;
+}
+
+$('canal').addEventListener('change', filtrar);
+$('busca').addEventListener('input', filtrar);
+$('limpar').addEventListener('click', () => {
+  $('canal').value = ''; $('busca').value = ''; filtrar();
+});
+
+carregarCSV();
+</script>
+</body>
+</html>

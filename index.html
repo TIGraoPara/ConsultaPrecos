@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consulta de Preços</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --txt:#222; --mut:#666; --acc:#1f6feb; --bd:#d0d7de; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Segoe UI, Roboto, Arial, sans-serif; background:var(--bg); color:var(--txt); }
+  header { background:#24292f; color:#fff; padding:16px 20px; }
+  header h1 { margin:0; font-size:20px; }
+  main { max-width:1100px; margin:20px auto; padding:0 16px; }
+  .filtros { background:var(--card); border:1px solid var(--bd); border-radius:8px; padding:16px;
+             display:grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap:12px; align-items:end; }
+  label { font-size:13px; color:var(--mut); display:block; margin-bottom:4px; }
+  select, input { width:100%; padding:9px 10px; border:1px solid var(--bd); border-radius:6px; font-size:15px; }
+  button { padding:9px 14px; border:0; border-radius:6px; background:var(--acc); color:#fff; font-size:15px; cursor:pointer; }
+  button.sec { background:#8c959f; }
+  .info { margin:12px 2px; color:var(--mut); font-size:14px; }
+  .tabela-wrap { background:var(--card); border:1px solid var(--bd); border-radius:8px; overflow:auto; max-height:65vh; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { padding:9px 10px; border-bottom:1px solid var(--bd); text-align:left; }
+  th { position:sticky; top:0; background:#f6f8fa; z-index:1; }
+  td.preco { text-align:right; font-variant-numeric: tabular-nums; font-weight:600; white-space:nowrap; }
+  tr:hover td { background:#f6f8fa; }
+  .erro { color:#cf222e; background:#ffebe9; border:1px solid #ff818266; padding:12px; border-radius:6px; display:none; }
+  .vazio { padding:20px; text-align:center; color:var(--mut); }
+</style>
+</head>
+<body>
+<header><h1>Consulta de Preços</h1></header>
+<main>
+  <div id="erro" class="erro"></div>
+
+  <div class="filtros">
+    <div>
+      <label for="canal">Canal Gerenciamento</label>
+      <select id="canal"><option value="">Todos</option></select>
+    </div>
+    <div>
+      <label for="busca">SKU ou Descrição</label>
+      <input id="busca" type="text" placeholder="Digite parte do SKU ou da descrição" autocomplete="off">
+    </div>
+    <div>
+      <button id="limpar" class="sec" type="button">Limpar</button>
+    </div>
+  </div>
+
+  <div class="info" id="info">Carregando dados...</div>
+
+  <div class="tabela-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Canal Gerenciamento</th>
+          <th>SKU</th>
+          <th>Descrição SKU</th>
+          <th style="text-align:right">CP Desc. 0 Zenc Base</th>
+        </tr>
+      </thead>
+      <tbody id="corpo"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+// ===== CONFIGURAÇÃO =====
+const ARQUIVO_CSV = 'tabela.csv';   // nome do CSV na mesma pasta do index.html
+const COL = {
+  canal: 'Canal Gerenciamento',
+  sku: 'SKU',
+  descricao: 'Descrição SKU',
+  preco: 'CP Desc. 0 Zenc Base'
+};
+// ========================
+
+let dados = [];
+
+const $ = id => document.getElementById(id);
+const normaliza = s => (s || '').toString().trim().toLowerCase()
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+function mostrarErro(msg) {
+  const e = $('erro');
+  e.textContent = msg;
+  e.style.display = 'block';
+  $('info').textContent = '';
+}
+
+// Detecta separador ; ou , pela linha de cabeçalho
+function detectaSeparador(linha) {
+  const pv = (linha.match(/;/g) || []).length;
+  const vg = (linha.match(/,/g) || []).length;
+  return pv >= vg ? ';' : ',';
+}
+
+// Parser CSV simples com suporte a aspas
+function parseCSV(texto) {
+  const linhas = texto.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim() !== '');
+  const sep = detectaSeparador(linhas[0]);
+  const parseLinha = linha => {
+    const campos = []; let atual = ''; let aspas = false;
+    for (let i = 0; i < linha.length; i++) {
+      const c = linha[i];
+      if (c === '"') {
+        if (aspas && linha[i + 1] === '"') { atual += '"'; i++; }
+        else aspas = !aspas;
+      } else if (c === sep && !aspas) {
+        campos.push(atual); atual = '';
+      } else atual += c;
+    }
+    campos.push(atual);
+    return campos.map(c => c.trim());
+  };
+  const cabecalho = parseLinha(linhas[0]);
+  return linhas.slice(1).map(l => {
+    const v = parseLinha(l);
+    const obj = {};
+    cabecalho.forEach((h, i) => obj[h] = v[i] ?? '');
+    return obj;
+  });
+}
+
+async function carregarCSV() {
+  try {
+    const resp = await fetch(ARQUIVO_CSV + '?v=' + Date.now());
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const buf = await resp.arrayBuffer();
+    // Tenta UTF-8; se falhar (acentos quebrados), usa Windows-1252
+    let texto;
+    try { texto = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch { texto = new TextDecoder('windows-1252').decode(buf); }
+
+    dados = parseCSV(texto);
+
+    // Verifica se as colunas existem
+    const cabs = Object.keys(dados[0] || {});
+    const faltando = Object.values(COL).filter(c => !cabs.includes(c));
+    if (faltando.length) {
+      mostrarErro('Colunas não encontradas no CSV: ' + faltando.join(', ') +
+                  '. Colunas disponíveis: ' + cabs.join(' | '));
+      return;
+    }
+
+    preencheCanais();
+    filtrar();
+  } catch (err) {
+    mostrarErro('Não foi possível carregar ' + ARQUIVO_CSV + ' (' + err.message + ').');
+  }
+}
+
+function preencheCanais() {
+  const canais = [...new Set(dados.map(r => r[COL.canal]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const sel = $('canal');
+  sel.innerHTML = '<option value="">Todos</option>' +
+    canais.map(c => `<option value="${c.replace(/"/g, '&quot;')}">${c}</option>`).join('');
+}
+
+function formataPreco(valor) {
+  if (!valor) return '-';
+  // Aceita "1.234,56", "1234,56", "1234.56" e "R$ 1.234,56"
+  let s = valor.replace(/[R$\s]/g, '');
+  if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (s.includes(',')) s = s.replace(',', '.');
+  const n = Number(s);
+  return isNaN(n) ? valor : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function escapaHTML(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function filtrar() {
+  const canal = $('canal').value;
+  const termos = normaliza($('busca').value).split(/\s+/).filter(Boolean);
+
+  const resultado = dados.filter(r => {
+    if (canal && r[COL.canal] !== canal) return false;
+    if (termos.length === 0) return true;
+    const alvo = normaliza(r[COL.sku] + ' ' + r[COL.descricao]);
+    return termos.every(t => alvo.includes(t));   // todos os termos precisam aparecer
+  });
+
+  const corpo = $('corpo');
+  if (resultado.length === 0) {
+    corpo.innerHTML = '<tr><td colspan="4" class="vazio">Nenhum resultado encontrado.</td></tr>';
+  } else {
+    const LIMITE = 500;   // evita travar com muitas linhas
+    corpo.innerHTML = resultado.slice(0, LIMITE).map(r => `
+      <tr>
+        <td>${escapaHTML(r[COL.canal])}</td>
+        <td>${escapaHTML(r[COL.sku])}</td>
+        <td>${escapaHTML(r[COL.descricao])}</td>
+        <td class="preco">${escapaHTML(formataPreco(r[COL.preco]))}</td>
+      </tr>`).join('');
+  }
+
+  let txt = `${resultado.length} resultado(s)`;
+  if (resultado.length > 500) txt += ' — mostrando os 500 primeiros; refine a busca';
+  $('info').textContent = txt;
+}
+
+$('canal').addEventListener('change', filtrar);
+$('busca').addEventListener('input', filtrar);
+$('limpar').addEventListener('click', () => {
+  $('canal').value = ''; $('busca').value = ''; filtrar();
+});
+
+carregarCSV();
+</script>
+</body>
+</html>
